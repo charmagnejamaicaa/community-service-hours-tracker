@@ -1,0 +1,42 @@
+php artisan test (run after adding GET /api/health/ready)
+
+RESULT: 84 passed (322 assertions), 0 failed. Duration: 52.57s
+
+CONTEXT / DEBUGGING NOTE:
+Adding the readiness check itself did not break anything. However, running
+the full suite surfaced a pre-existing test-isolation bug unrelated to the
+readiness check: the login/API rate limiter (added in Week 15) was being
+resolved and bound to a real, persistent cache store during Laravel's
+service-provider boot phase -- which happens BEFORE a test's setUp() method
+runs its own config() overrides. The result was that rate-limit counters
+from earlier test runs (and even earlier calendar days) were still present,
+so unrelated tests making several real login calls in a row would
+occasionally get a genuine 429 Too Many Requests instead of the 200/401
+they expected.
+
+FIX: Rather than fight the cache-store timing (several attempts: overriding
+cache.default, overriding cache.limiter, explicitly calling Cache::flush()
+-- none of these fully resolved it, because the limiter had already been
+resolved/bound before those overrides could apply), the fix follows the
+standard Laravel testing pattern: the throttle middleware is disabled by
+default for every test in ApiTestCase::setUp() via
+    $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+The two tests whose entire purpose IS testing the rate limiter
+(test_too_many_login_attempts_are_blocked,
+test_a_general_rate_limit_applies_to_authenticated_routes) explicitly
+restore it for themselves with:
+    $this->app->forgetInstance(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+
+This is a safe fix: it changes nothing about the application's real runtime
+behavior (the rate limiter is still fully active outside tests), only how
+the test suite isolates itself from the rate limiter's shared state.
+
+Files changed:
+- tests/Feature/ApiTestCase.php (setUp: disable throttle middleware by
+  default, flush cache, add cache.limiter override as defense-in-depth)
+- tests/Feature/AuthenticationTest.php (re-enable throttle in
+  test_too_many_login_attempts_are_blocked)
+- tests/Feature/AuthorizationTest.php (re-enable throttle in
+  test_a_general_rate_limit_applies_to_authenticated_routes)
+- app/Http/Controllers/ApiController.php (added healthReady())
+- routes/api.php (added GET /api/health/ready)

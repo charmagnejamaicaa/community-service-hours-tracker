@@ -1,0 +1,64 @@
+C:\xampp\apache\bin\ab.exe -n 150 -c 20 -H "Authorization: Bearer <redacted>" http://localhost:3000/api/students/1/progress
+
+This is ApacheBench, Version 2.3 <$Revision: 1903618 $>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking localhost (be patient).....done
+
+
+Server Software:
+Server Hostname:        localhost
+Server Port:            3000
+
+Document Path:          /api/students/1/progress
+Document Length:        176 bytes
+
+Concurrency Level:      20
+Time taken for tests:   45.579 seconds
+Complete requests:      150
+Failed requests:        90
+   (Connect: 0, Receive: 0, Length: 90, Exceptions: 0)
+Non-2xx responses:      90
+Total transferred:      106580 bytes
+HTML transferred:       21360 bytes
+Requests per second:    3.29 [#/sec] (mean)
+Time per request:       6077.147 [ms] (mean)
+Time per request:       303.857 [ms] (mean, across all concurrent requests)
+Transfer rate:          2.28 [Kbytes/sec] received
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:        0    1   2.4      0      16
+Processing:   341 5427 1213.1   5656    6648
+Waiting:      341 5424 1213.3   5652    6648
+Total:        341 5427 1213.1   5656    6648
+
+Percentage of the requests served within a certain time (ms)
+  50%   5656
+  66%   5900
+  75%   5986
+  80%   6097
+  90%   6342
+  95%   6591
+  98%   6621
+  99%   6629
+ 100%   6648 (longest request)
+
+INTERPRETATION: This is the designed and desired failure behavior, confirmed
+under real load rather than just a functional test. Of 150 requests sent to
+one user's token, exactly 60 succeeded and 90 were rejected ("Non-2xx
+responses: 90") -- matching the 60 req/min per-user rate limiter added in
+Week 15 precisely (150 - 60 = 90). Connect: 0, Receive: 0, Exceptions: 0 --
+the server never hung, crashed, or dropped a connection; it returned a clean,
+controlled rejection (429 RATE_LIMITED, per the application's standard error
+envelope) for every request past the limit. "Failed requests" here is ab's
+generic label for any non-2xx or different-length response, not an
+application defect -- the 429 responses are a shorter body than the 200
+responses, which is exactly what correct behavior looks like.
+
+This stress test validates two things at once: (1) the server fails safely
+under load it cannot/should not fully serve, rather than falling over, and
+(2) the Week 15 rate-limiting fix actually holds up under concurrent,
+rapid-fire requests, not just the sequential Postman test that originally
+proved it.

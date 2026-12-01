@@ -1,0 +1,58 @@
+C:\xampp\apache\bin\ab.exe -n 50 -c 10 -H "Authorization: Bearer <redacted>" http://localhost:3000/api/students/1/progress
+
+This is ApacheBench, Version 2.3 <$Revision: 1903618 $>
+Copyright 1996 Adam Twiss, Zeus Technology Ltd, http://www.zeustech.net/
+Licensed to The Apache Software Foundation, http://www.apache.org/
+
+Benchmarking localhost (be patient).....done
+
+
+Server Software:
+Server Hostname:        localhost
+Server Port:            3000
+
+Document Path:          /api/students/1/progress
+Document Length:        176 bytes
+
+Concurrency Level:      10
+Time taken for tests:   17.369 seconds
+Complete requests:      50
+Failed requests:        0
+Total transferred:      35350 bytes
+HTML transferred:       8800 bytes
+Requests per second:    2.88 [#/sec] (mean)
+Time per request:       3473.705 [ms] (mean)
+Time per request:       347.370 [ms] (mean, across all concurrent requests)
+Transfer rate:          1.99 [Kbytes/sec] received
+
+Connection Times (ms)
+              min  mean[+/-sd] median   max
+Connect:        0    1   1.7      0       8
+Processing:   377 2724 727.0   2971    3287
+Waiting:      371 2721 726.9   2968    3285
+Total:        377 2725 727.0   2971    3287
+
+Percentage of the requests served within a certain time (ms)
+  50%   2971
+  66%   3068
+  75%   3115
+  80%   3149
+  90%   3228
+  95%   3264
+  98%   3287
+  99%   3287
+ 100%   3287 (longest request)
+
+INTERPRETATION: FAILS the load acceptance criterion (p95 < 800ms). 0 failed
+requests -- correctness is intact, every request still gets a correct
+response with the right data -- but latency degrades severely under just 10
+concurrent clients (p95 3264ms, ~6x the target). This is consistent with
+`php artisan serve` being single-threaded: it accepts one connection, fully
+processes it (bootstrap, DB query, response), then moves to the next, so
+concurrent requests queue rather than run in parallel. This is a genuine
+reliability/performance finding, not a code defect in the application logic
+itself, and is carried into the deployment configuration review and final
+readiness recommendation as a required change before any real concurrent
+usage (a proper application server such as PHP-FPM behind nginx/Apache, or
+Laravel Octane, handles concurrent connections with separate worker
+processes).
