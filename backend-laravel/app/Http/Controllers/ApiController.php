@@ -16,6 +16,7 @@ use App\Support\Clock;
 use App\Support\HoursRules;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 
 /** Health, progress, summary, daily job, and the manual review queue. */
 final class ApiController
@@ -31,6 +32,27 @@ final class ApiController
 
     public function health(): JsonResponse
     {
+        return response()->json(['status' => 'ok', 'time' => gmdate('Y-m-d\TH:i:s\Z')]);
+    }
+
+    /**
+     * Readiness check: can this instance actually serve real requests right now?
+     * Unlike health() (liveness: "is the process alive?"), this verifies the database
+     * connection, since a dead DB means the app can't truly serve traffic even if PHP
+     * itself is still running and responding.
+     */
+    public function healthReady(): JsonResponse
+    {
+        try {
+            DB::select('select 1');
+        } catch (\Throwable $e) {
+            return response()->json([
+                'status' => 'error',
+                'time' => gmdate('Y-m-d\TH:i:s\Z'),
+                'reason' => 'database_unreachable',
+            ], 503);
+        }
+
         return response()->json(['status' => 'ok', 'time' => gmdate('Y-m-d\TH:i:s\Z')]);
     }
 

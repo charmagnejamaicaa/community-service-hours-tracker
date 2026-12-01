@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\Route;
 // Only /health and /auth/login are public.
 
 Route::get('/health', [ApiController::class, 'health']);
+Route::get('/health/ready', [ApiController::class, 'healthReady']);
 
 // Sign in. Limited to a few attempts per minute (see AppServiceProvider) to slow down password guessing.
 Route::post('/auth/login', [AuthController::class, 'login'])->middleware('throttle:login');

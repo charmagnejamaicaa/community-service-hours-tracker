@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Database\Schema\Blueprint;
@@ -27,7 +28,16 @@ abstract class ApiTestCase extends TestCase
             'database.connections.sqlite.database' => ':memory:',
             'service_hours.require_https' => false,
             'cache.default' => 'array', // login rate-limit counters must not leak between tests
+            'cache.limiter' => 'array', // the rate limiter uses this setting, not cache.default
         ]);
+
+        Cache::flush();
+
+        // The throttle (rate limit) middleware is disabled by default for every test here,
+        // because most tests are not testing rate limiting and should not be affected by it.
+        // The 2 tests that specifically test rate limiting re-enable it themselves with
+        // $this->withMiddleware() at the start of their test method.
+        $this->withoutMiddleware(\Illuminate\Routing\Middleware\ThrottleRequests::class);
         DB::purge('sqlite');
 
         $this->createTables();

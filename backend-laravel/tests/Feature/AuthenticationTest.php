@@ -59,8 +59,10 @@ class AuthenticationTest extends ApiTestCase
             ->assertStatus(400);
     }
 
-    public function test_too_many_login_attempts_are_blocked(): void
+          public function test_too_many_login_attempts_are_blocked(): void
     {
+        $this->app->forgetInstance(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+
         for ($i = 0; $i < 5; $i++) {
             $this->postJson('/api/auth/login', ['email' => 'student1@example.test', 'password' => 'wrong-password-123'])
                 ->assertStatus(401);

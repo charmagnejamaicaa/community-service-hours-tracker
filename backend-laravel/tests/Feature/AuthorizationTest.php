@@ -201,9 +201,12 @@ class AuthorizationTest extends ApiTestCase
         $response->assertOk();
         $this->assertNull($response->headers->get('Strict-Transport-Security'));
     }
-        public function test_a_general_rate_limit_applies_to_authenticated_routes(): void
+         public function test_a_general_rate_limit_applies_to_authenticated_routes(): void
     {
         $token = $this->tokenFor('student1@example.test');
+
+        $this->app->forgetInstance(\Illuminate\Routing\Middleware\ThrottleRequests::class);
+
         for ($i = 0; $i < 60; $i++) {
             $this->useToken($token)->getJson('/api/auth/me')->assertOk();
         }
