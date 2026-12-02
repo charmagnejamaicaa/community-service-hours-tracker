@@ -1,0 +1,575 @@
+openapi: 3.1.0
+info:
+  title: Community Service Hours Tracker API
+  version: "4.0.0"
+  description: >
+    REST API for Project 20: Community Service Hours Tracker.
+    Tracks student community-service activities, hour submissions,
+    the verify/approve workflow, and student progress against a
+    required-hours deadline. Consumed by the Flutter Web frontend.
+
+
+    Documentation note: response shapes for POST /activities, POST
+    /activities/{id}/submissions, and the route list itself were
+    confirmed directly against live Postman responses during Week 17.
+    The exact response field names for PATCH /submissions/{id}/verify,
+    /approve, and /correct were not independently re-verified in this
+    pass (their success/failure behavior IS verified, extensively, by
+    the Week 13-15 Postman suite and the 84 PHPUnit tests) — their
+    response schema here follows the same pattern as the confirmed
+    endpoints and should be spot-checked before being treated as a
+    binding contract for a new API consumer.
+  contact:
+    name: Charmagne Jamaica Marcos
+servers:
+  - url: https://localhost:8443/api
+    description: Local development (via Caddy HTTPS reverse proxy)
+
+security:
+  - bearerAuth: []
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: Laravel Sanctum personal access token, obtained from POST /auth/login.
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+              example: VALIDATION_ERROR
+            message:
+              type: string
+              example: "Status must be one of: SUBMITTED, VERIFIED, APPROVED, REJECTED."
+            referenceId:
+              type: string
+              example: req-a8a454a7
+      required: [error]
+
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        email: { type: string, format: email }
+        role: { type: string, enum: [student, supervisor, coordinator, adviser] }
+        studentId: { type: integer, nullable: true }
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+
+    LoginResponse:
+      type: object
+      properties:
+        token: { type: string, example: "9|csht_dW80xVcsZFwthMR3UGAR9bXD2EffbcZnFVzPUA1fee8a8f6a" }
+        user: { $ref: "#/components/schemas/User" }
+
+    HealthResponse:
+      type: object
+      properties:
+        status: { type: string, enum: [ok, error] }
+        time: { type: string, format: date-time }
+        reason: { type: string, nullable: true, example: database_unreachable }
+
+    ProgressResponse:
+      type: object
+      properties:
+        studentId: { type: integer }
+        required: { type: number }
+        approved: { type: number }
+        pending: { type: number }
+        remaining: { type: number }
+        status: { type: string, enum: [IN_PROGRESS, COMPLETED, OVERDUE] }
+        deadline: { type: string, format: date, nullable: true }
+
+    ProgressSummaryResponse:
+      type: object
+      properties:
+        students: { type: integer }
+        completed: { type: integer }
+        inProgress: { type: integer }
+        overdue: { type: integer }
+        approvedHours: { type: number }
+        remainingHours: { type: number }
+        perStudent:
+          type: array
+          items: { $ref: "#/components/schemas/ProgressResponse" }
+
+    Activity:
+      type: object
+      description: Confirmed against a real POST /activities response.
+      properties:
+        id: { type: integer, example: 6 }
+        studentId: { type: integer }
+        name: { type: string, maxLength: 150 }
+        organization: { type: string, maxLength: 150 }
+        activityDate: { type: string, format: date }
+
+    RegisterActivityRequest:
+      type: object
+      required: [name, organization, activityDate, studentId]
+      properties:
+        name: { type: string, maxLength: 150 }
+        organization: { type: string, maxLength: 150 }
+        activityDate: { type: string, format: date }
+        studentId:
+          type: integer
+          description: >
+            Must match the authenticated student's own id (enforced
+            server-side, API5:2023 broken-function-level-authorization
+            control from Week 15).
+
+    SubmissionCreated:
+      type: object
+      description: >
+        The minimal object returned directly by POST /activities/{id}/submissions
+        and PATCH /submissions/{id}/resubmit, confirmed against a real response.
+      properties:
+        id: { type: integer, example: 8 }
+        status:
+          type: string
+          enum: [SUBMITTED, VERIFIED, APPROVED, REJECTED]
+        hours: { type: number, minimum: 0.01, maximum: 12 }
+        createdAt: { type: string, format: date-time }
+
+    Submission:
+      type: object
+      description: >
+        The fuller object shape returned by GET /submissions (list), which
+        includes student/activity context for the reviewing role.
+      properties:
+        id: { type: integer }
+        activityId: { type: integer }
+        studentId: { type: integer }
+        hours:
+          type: number
+          minimum: 0.01
+          maximum: 12
+        serviceDate: { type: string, format: date }
+        evidenceNote: { type: string, maxLength: 500 }
+        status:
+          type: string
+          enum: [SUBMITTED, VERIFIED, APPROVED, REJECTED]
+
+    SubmitHoursRequest:
+      type: object
+      required: [hours, serviceDate, evidenceNote]
+      properties:
+        hours: { type: number, minimum: 0.01, maximum: 12 }
+        serviceDate: { type: string, format: date }
+        evidenceNote: { type: string, maxLength: 500 }
+
+    SubmissionListResponse:
+      type: object
+      properties:
+        count: { type: integer }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Submission" }
+        limit: { type: integer, example: 50 }
+        offset: { type: integer, example: 0 }
+
+    FailedNotification:
+      type: object
+      properties:
+        id: { type: integer }
+        type: { type: string }
+        studentId: { type: integer }
+        referenceId: { type: string }
+        attempts: { type: integer }
+        reason: { type: string }
+        status: { type: string, enum: [MANUAL_REVIEW, HANDLED] }
+        createdAt: { type: string, format: date-time }
+
+paths:
+  /health:
+    get:
+      summary: Liveness check
+      description: >
+        Returns ok as long as the PHP process itself is alive and able to
+        respond. Does NOT check any dependency (see /health/ready for that).
+        Public, no authentication required.
+      security: []
+      responses:
+        "200":
+          description: Process is alive.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+
+  /health/ready:
+    get:
+      summary: Readiness check
+      description: >
+        Returns ok only if the database connection is actually reachable.
+        Public, no authentication required (monitoring tools and load
+        balancers cannot authenticate).
+      security: []
+      responses:
+        "200":
+          description: Ready to serve real requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+        "503":
+          description: Database unreachable; not ready to serve real requests.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/HealthResponse" }
+
+  /auth/login:
+    post:
+      summary: Sign in
+      description: Rate limited to 5 attempts/minute to slow password guessing.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginRequest" }
+      responses:
+        "200":
+          description: Login successful.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LoginResponse" }
+        "401":
+          description: Wrong password or unknown email (same response for both, to avoid user enumeration).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429":
+          description: Too many login attempts.
+          headers:
+            Retry-After:
+              schema: { type: integer }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /auth/me:
+    get:
+      summary: Get the signed-in user
+      responses:
+        "200":
+          description: Current user.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "401":
+          description: Missing, invalid, altered, or expired token.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "429":
+          description: General API rate limit exceeded (60 req/min/user).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /auth/logout:
+    post:
+      summary: Sign out (revoke the current token)
+      responses:
+        "200":
+          description: Logged out; the token used for this request no longer works.
+
+  /students/{id}/progress:
+    get:
+      summary: Get a student's progress
+      description: >
+        Students may only view their own progress; coordinators and
+        advisers may view any student's progress; supervisors cannot
+        access this endpoint (role-restricted).
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Progress figures.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgressResponse" }
+        "403":
+          description: Attempting to view another student's progress without authorization.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "404":
+          description: Student not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /summaries/progress:
+    get:
+      summary: Progress summary across all students
+      description: Coordinator and adviser only.
+      responses:
+        "200":
+          description: Summary.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProgressSummaryResponse" }
+        "403":
+          description: Role not permitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /jobs/run:
+    post:
+      summary: Run the daily reminder/stale-submission job immediately
+      description: Coordinator only. Intended for demos and manual testing.
+      responses:
+        "200":
+          description: Job ran.
+        "409":
+          description: Job already running.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /notifications/failed:
+    get:
+      summary: List notifications needing manual review
+      description: >
+        Coordinator only. Message text is deliberately not returned
+        (data minimization) — only id, type, student, attempts, and reason.
+      responses:
+        "200":
+          description: List of failed notifications.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  count: { type: integer }
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/FailedNotification" }
+
+  /notifications/{id}/handled:
+    patch:
+      summary: Mark a failed notification as handled
+      description: Coordinator only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Marked handled.
+        "404":
+          description: Notification not found.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "409":
+          description: Notification is not in MANUAL_REVIEW status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /activities:
+    post:
+      summary: Register a new activity
+      description: Student only. The studentId must match the caller's own id.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RegisterActivityRequest" }
+      responses:
+        "201":
+          description: Activity registered.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Activity" }
+              example:
+                id: 6
+                studentId: 1
+                name: "Tree Planting - Week 15 test"
+                organization: "Sample Barangay Council"
+                activityDate: "2026-11-10"
+        "400":
+          description: Validation error.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "403":
+          description: Attempting to register for another student.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /activities/{id}/submissions:
+    post:
+      summary: Submit hours for an activity
+      description: Student only; must own the activity.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmitHoursRequest" }
+      responses:
+        "201":
+          description: Hours submitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionCreated" }
+              example:
+                id: 8
+                status: SUBMITTED
+                hours: 4.5
+                createdAt: "2026-12-02T13:51:04.000Z"
+        "400":
+          description: Validation error (e.g. hours out of 0-12 range, future/stale date).
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "403":
+          description: Submitting for another student's activity.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /submissions/{id}/resubmit:
+    patch:
+      summary: Resubmit a rejected submission
+      description: Student only; must own the submission.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SubmitHoursRequest" }
+      responses:
+        "200":
+          description: Resubmitted.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionCreated" }
+        "409":
+          description: Submission is not in a resubmittable state.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /submissions:
+    get:
+      summary: List submissions by status
+      description: Supervisor and coordinator only. Paginated and capped.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema: { type: string, enum: [SUBMITTED, VERIFIED, APPROVED, REJECTED], default: SUBMITTED }
+        - name: limit
+          in: query
+          required: false
+          schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+        - name: offset
+          in: query
+          required: false
+          schema: { type: integer, minimum: 0, default: 0 }
+      responses:
+        "200":
+          description: Submission list.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SubmissionListResponse" }
+        "400":
+          description: Invalid status, limit, or offset.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /submissions/{id}/verify:
+    patch:
+      summary: Verify a submitted submission
+      description: Supervisor only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Verified.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "409":
+          description: Submission is not in SUBMITTED status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /submissions/{id}/approve:
+    patch:
+      summary: Approve a verified submission
+      description: Coordinator only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Approved; counts toward the student's approved hours.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }
+        "409":
+          description: Submission is not in VERIFIED status.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+
+  /submissions/{id}/correct:
+    patch:
+      summary: Send a submission back for correction (reject)
+      description: Coordinator only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: integer }
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 255 }
+      responses:
+        "200":
+          description: Marked REJECTED; the student may resubmit.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Submission" }

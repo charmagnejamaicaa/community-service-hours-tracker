@@ -22,7 +22,8 @@ Students need accurate progress records for their required community service hou
 - **Database:** MySQL (XAMPP)
 - **HTTPS (local):** Caddy gateway, `https://localhost:8443` to the API on port 3000
 - **Scheduler:** Laravel scheduler (`php artisan schedule:work`), daily at 08:00 Asia/Manila
-- **Tests:** PHPUnit (`php artisan test`) and Flutter widget tests (`flutter test`)
+- **Tests:** PHPUnit (`php artisan test`, 84 tests) and Flutter widget tests (`flutter test`)
+- **API documentation:** [OpenAPI 3.1 spec](docs/week17-evidence/openapi.yaml)
 
 ## Versions
 
@@ -30,6 +31,9 @@ Students need accurate progress records for their required community service hou
 | --- | --- | --- |
 | v1.0.0 | 13 | Automation foundation and reliable workflow (SA7) |
 | v2.0.0 | 14 | Secure integration: sign-in, roles, HTTPS, safe logging (SA8 / IA5) |
+| v3.0.0 | 15 | Integration testing and hardening: rate limiting, token revocation, pagination (IA6) |
+| v4.0.0 | 16 | Performance, reliability, and deployment evaluation |
+| v5.0.0 | 17 | Final UAT, technical evaluation, architecture decision, OpenAPI docs, handover (SA9 / AS3) |
 
 ## Project Status (Weeks 13-18)
 
@@ -37,9 +41,9 @@ Students need accurate progress records for their required community service hou
 | --- | --- | --- |
 | 13 | SA7 - Automation case and reliable workflow | Done (v1.0.0) |
 | 14 | SA8 / IA5 - Secure integration | Done (v2.0.0) |
-| 15 | IA6 - Testing and hardening | Not started |
-| 16 | Performance and deployment evaluation | Not started |
-| 17 | SA9 / AS3 - UAT and technical report | Not started |
+| 15 | IA6 - Testing and hardening | Done (v3.0.0) |
+| 16 | Performance and deployment evaluation | Done (v4.0.0) |
+| 17 | SA9 / AS3 - UAT and technical report | Done (v5.0.0) |
 | 18 | E3 - Final demo and defense | Not started |
 
 ## Week 13 (SA7) Evidence
@@ -74,7 +78,7 @@ Other evidence:
 - [API contract](docs/api-contract.md): now with sign-in, roles and the security headers
 - [Week 14 summary](docs/week-14-summary.md): what was built, problems met, what is left
 - **Adverse behavior demo:** `docs/security-demo.ps1` shows wrong password, no token, altered token, expired token, revoked token, wrong role, another student's data, invalid input, plain HTTP and too many sign-ins, each with its status code.
-- **Tests:** `php artisan test` (81 backend tests, including feature tests for sign-in, roles, ownership and HTTPS) and `flutter test` (42 tests).
+- **Tests:** `php artisan test` (81 backend tests at the time) and `flutter test` (42 tests).
 - **Screenshots:** [`docs/screenshots/`](docs/screenshots/) (files 12 and up are Week 14)
 
 ### What changed in Week 14
@@ -85,94 +89,58 @@ Other evidence:
 - **Safer logging and errors:** passwords, tokens and emails are redacted from logs; failed logins log no email; unexpected errors show only a reference ID.
 - **Login limit:** 5 attempts per minute, then `429`.
 
+## Week 15 (IA6) Evidence
+
+All documents are in [`docs/week15-evidence/`](docs/week15-evidence/):
+
+- `hardening-report.md`: 3 real weaknesses found via deliberate OWASP API Security Top 10 review (not from failing tests), each mapped to a risk, the fix, and a proof test.
+- `failure-injection.md`: controlled failure demo output.
+- `traceability-matrix.md`: requirement -> test traceability, including the 3 new security tests.
+
+### What changed in Week 15
+
+- **General rate limiting:** every authenticated route is now limited to 60 requests/minute/user (API4:2023, Unrestricted Resource Consumption), in addition to the existing 5/minute login limit.
+- **Token revocation on role change:** if a user's role or linked student id changes, their existing tokens are revoked immediately (closes a Broken Function Level Authorization gap, API5:2023).
+- **Paginated, capped submission listing:** `GET /submissions` now accepts `limit`/`offset` (capped at 100) instead of returning unbounded results.
+- **Tests:** `php artisan test` (84 tests, up from 81), full Postman regression (38 requests, 0 regressions after the fixes).
+
+## Week 16 (Performance, Reliability, Deployment) Evidence
+
+All documents are in [`docs/week16-evidence/`](docs/week16-evidence/):
+
+- `workload-model.md`: baseline/load/stress definitions and acceptance criteria matched to this project's real scale (not internet-scale).
+- `ab-baseline-health.txt`, `ab-baseline-health-after-cache.txt`, `ab-load-progress.txt`, `ab-stress-progress.txt`: real Apache Bench results.
+- `readiness-check-evidence.md`: a live failure/recovery exercise (MySQL stopped and restarted) proving the app fails safely and recovers automatically.
+- `deployment-config-review.md`: honest review, including the schema.sql-vs-migrations limitation (see Known Limitations below).
+- `rollback-plan-and-readiness-recommendation.md`: a conditional, evidence-based recommendation — not an unsupported "production ready" claim.
+
+### What changed in Week 16
+
+- **New readiness check:** `GET /api/health/ready` verifies the database connection, distinct from the existing liveness check (`GET /api/health`), which checks only that the PHP process is alive.
+- **Load testing confirmed a real limitation:** `php artisan serve` (a dev-only server per Laravel's own documentation) cannot meet the stated latency targets under even 10 concurrent users. This is an infrastructure gap, not a code defect, and is carried into Known Limitations below.
+
+## Week 17 (SA9 / AS3) Evidence
+
+All documents are in [`docs/week17-evidence/`](docs/week17-evidence/):
+
+- `uat-plan.md`: UAT scope, the 4 in-scope roles, 7 scenarios, acceptance criteria, and decision authority.
+- `uat-result-record.md`: all 7 UAT scenarios run live through the Flutter Web app across all 4 roles — **7/7 accepted**, plus 1 minor usability finding (acknowledged and deferred, with rationale).
+- `final-technical-evaluation-matrix.md`: evidence from Weeks 13-17 organized against interoperability, security, reliability, performance, usability, and maintainability.
+- `architecture-decision-record.md`: compares the current Laravel architecture against the earlier, abandoned Express prototype (`/backend`) and recommends staying with Laravel, with reasons and disadvantages stated.
+- `openapi.yaml`: OpenAPI 3.1 specification for the full API, with response shapes confirmed against real Postman responses where noted.
+
 ## Repository Layout
 
 ```
 /backend-laravel   Laravel REST API (current backend)
-/backend           Earlier Node.js/Express prototype (kept for history; replaced by backend-laravel)
+/backend           Earlier Node.js/Express prototype (kept for history; compared against in Week 17's architecture decision record)
 /frontend          Flutter Web source
-/docs              Documentation and evidence (including docs/screenshots)
+/docs              Documentation and evidence (including docs/screenshots, docs/week15-evidence, docs/week16-evidence, docs/week17-evidence)
 ```
 
 ## How to Run
 
 Requirements: PHP 8.2+, Composer, MySQL (XAMPP), Flutter SDK, Chrome.
 
-1. **Database:** start MySQL in XAMPP. In phpMyAdmin, run `backend/schema.sql` and then `backend/schema_notifications.sql` (this creates the `service_hours` database with fictional sample data).
+1. **Database:** start MySQL in XAMPP. In phpMyAdmin, run `backend/schema.sql` and then `backend/schema_notifications.sql` (this creates the `service_hours` database with fictional sample data). **Note:** this manual-import step is a known limitation — see below.
 2. **Backend:**
-   ```
-   cd backend-laravel
-   composer install
-   copy .env.example .env
-   php artisan key:generate
-   ```
-   In `.env`, set:
-   ```
-   DB_CONNECTION=mysql
-   DB_HOST=127.0.0.1
-   DB_PORT=3306
-   DB_DATABASE=service_hours
-   DB_USERNAME=root
-   DB_PASSWORD=
-   SESSION_DRIVER=file
-   CACHE_STORE=file
-   QUEUE_CONNECTION=sync
-   DEMO_USER_PASSWORD=choose-a-long-password-here
-   REQUIRE_HTTPS=true
-   ```
-   `DEMO_USER_PASSWORD` is the password for all fictional demo accounts (at least 12 characters). It stays in `.env` only. Then create the sign-in tables and the demo accounts:
-   ```
-   php artisan migrate
-   php artisan db:seed
-   ```
-   Demo accounts (fictional): `student1@example.test`, `student2@example.test`, `supervisor@example.test`, `coordinator@example.test`, `adviser@example.test`.
-
-   Start the API:
-   ```
-   php artisan serve --port=3000
-   ```
-   Start the HTTPS gateway in a second terminal (install once with `winget install --id CaddyServer.Caddy -e`, then `caddy trust` while it runs):
-   ```
-   caddy reverse-proxy --from localhost:8443 --to 127.0.0.1:3000
-   ```
-   Check `https://localhost:8443/api/health`. Plain `http://localhost:3000/api/...` is refused on purpose.
-3. **Frontend:**
-   ```
-   cd frontend
-   flutter pub get
-   flutter run -d chrome
-   ```
-   The app opens on a sign-in page and talks to `https://localhost:8443`. To use another address: `flutter run -d chrome --dart-define=API_BASE_URL=https://your-host`.
-4. **Tests:**
-   ```
-   cd backend-laravel
-   php artisan test
-   cd ../frontend
-   flutter test
-   ```
-5. **Demos:**
-   ```
-   cd backend-laravel
-   php artisan app:demo-failures
-   php artisan app:daily-job
-   ```
-6. **Scheduler (optional):** `php artisan schedule:work` keeps the daily 08:00 job running.
-
-Optional `.env` settings (defaults already exist): `JOB_TIMEZONE`, `REMINDER_DAYS_BEFORE_DEADLINE`, `VERIFICATION_ALERT_DAYS`, `RETRY_MAX_ATTEMPTS`, `RETRY_DELAYS_MS`, `NOTIFICATION_MODE` (`ok`, `timeout_once`, `always_down`, `reject`).
-
-## Data and Security Notes
-
-- Only fictional, anonymized, or instructor-approved data is used.
-- No real credentials or secrets are committed. `.env` is ignored by Git; use `.env.example` for placeholders.
-- Logs contain IDs and codes only. Passwords, tokens and emails are redacted.
-- Passwords are stored as bcrypt hashes and tokens as SHA-256 hashes. The demo password is in `.env` only.
-- The notification provider is a fake one that simulates failures. No real email or SMS is sent.
-
-## Known Limitations
-
-- The full residual risk list is in [docs/security-note.md](docs/security-note.md). The main points: no multi-factor sign-in or password reset; supervisors can see all submissions; one shared demo password; the local database user is `root` without a password; evidence notes are stored as plain text; HSTS is off on localhost.
-- The sign-in token is kept in browser memory only, so refreshing the page signs the user out.
-- The local HTTPS certificate is trusted only on this computer (remove it with `caddy untrust`).
-- The daily job runs only while the scheduler process is running (`php artisan schedule:work`). If it is not running at 08:00, that day's job is missed until the next run. Running it twice on the same day does not send duplicates.
-- Notifications use a fake provider, so the retry and recovery behavior is demonstrated but not connected to a real messaging service.
-- Flutter has widget tests with a fake API; full end-to-end tests and more backend database tests are planned for Week 15.
